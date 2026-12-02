@@ -1,0 +1,39 @@
+{
+    "name": "odenis/app-kit",
+    "description": "Base común de las aplicaciones Laravel de Odenis y de sus paquetes: textos de los paquetes con overrides y conflictos, pantallas del menú y permisos, desinstalación y el contrato entre la aplicación y los paquetes",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "laravel/framework": "^13.39"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^11.3",
+        "phpunit/phpunit": "^13.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Odenis\\AppKit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Odenis\\AppKit\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Odenis\\AppKit\\AppKitServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
