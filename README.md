@@ -109,25 +109,61 @@ acciones, notificaciones…) con `createAppSchema()`, y `menu()` / `orders()` pa
 
 ## Adoptar app-kit (apps existentes)
 
-1. `composer require odenis/app-kit` (con el repositorio de arriba) y `php artisan migrate`.
-2. Antes de cambiar los controllers, pasar a overrides lo que el admin editó en el servidor:
-   `php artisan lang:import-overrides` muestra las diferencias entre los JSON del servidor y git HEAD;
-   con `--force` las guarda como overrides y deja los archivos como en git. Correrlo en el servidor,
-   después del deploy de los pasos 1 y 3 y antes de cualquier `git pull` que choque con esos archivos.
-   Si el contenedor no ve el repositorio (el `docker-compose` de las apps monta solo `Backend/`),
-   extraer en el host la carpeta como está en git y pasarla con `--base`:
+El modelo es la migración de GetAService (commits `a6fb869`…`10d96cf`): backend, textos,
+frontend y docs, un commit cada uno.
+
+**En una rama de la app**
+
+1. `composer require odenis/app-kit` (con el repositorio de arriba) y, si la app usa los paquetes,
+   las versiones que dependen de app-kit (`odenis/identity-laravel ^0.3`, `odenis/chat-laravel ^0.4`).
+2. Controllers de idioma: leer con `LangFiles::read()`, guardar con `LangFiles::save($component,
+   $locale, $content, $request->user()?->id)` y sumar `AppKit::layouts()` a la lista de layouts. El
+   modelo es MasterLaravelVue (`_Config/LangFileController`, `Admin/Settings/JsonController`,
+   `tests/Feature/_Config/LangFileTest` y `PackageLangTest`).
+3. `config/odenis.php` con `'contract' => 1`, y en el frontend `layouts/packagePage.vue`.
+4. Paquetes: sus páginas finas y rutas se cambian por `identityRoutes()` / `chatRoutes()`; los
+   seeders que declaraban sus pantallas, por el seeder del paquete (ver `Doc/packages.md` de
+   MasterLaravelVue).
+5. Textos que la app tenía copiados de los paquetes: una clave **igual** a la del paquete se borra
+   (la sigue dando el paquete y le llegan sus correcciones); una **distinta** se deja, es una
+   personalización. Las claves de pantallas que ya no existen se borran.
+6. Paquetes Vue por git: `npm install` con `allow-git=root` falla con `EALLOWGIT` al actualizar una
+   dependencia git (npm 11.21 y 12.2). Generar el lock una vez con `npm install --allow-git=all` y
+   comprobar que `npm ci` (lo que corre el despliegue, con el `.npmrc` de siempre) lo instala.
+
+**En el servidor, antes de desplegar**
+
+7. **Textos editados en producción.** Antes de `app-kit`, el panel escribía los JSON del repo:
    ```bash
-   git archive HEAD Backend/public/lang | tar -x -C Backend/storage/app
-   docker compose exec backend php artisan lang:import-overrides --base=storage/app/Backend/public/lang
+   sudo -u <usuario> git -C ../<Repo> status --short -- Backend/public/lang
    ```
-3. Controllers de idioma: leer con `LangFiles::read()`, guardar con `LangFiles::save($component,
-   $locale, $content, $request->user()?->id)` y sumar `AppKit::layouts()` a la lista de layouts.
-   El modelo es MasterLaravelVue (`_Config/LangFileController`, `Admin/Settings/JsonController`,
-   `tests/Feature/_Config/PackageLangTest`).
-4. `config/odenis.php` con `'contract' => 1`, y en el frontend `layouts/packagePage.vue`.
-5. Al actualizar sus paquetes a las versiones que dependen de app-kit, cambiar sus páginas finas por
-   `identityRoutes()` / `chatRoutes()` y borrar los textos que ahora traen los paquetes (ver
-   `Doc/packages.md` de MasterLaravelVue).
+   - Vacío: no hay nada que hacer.
+   - Con archivos modificados: `git pull` chocaría con los textos que la rama borra. Desplegar en
+     dos pasos: primero hasta el commit del backend (app-kit instalado), pasar las ediciones a
+     overrides y recién después el resto.
+     ```bash
+     sudo -u <usuario> git -C ../<Repo> fetch && sudo -u <usuario> git -C ../<Repo> merge --ff-only <commit del backend>
+     # composer install, migrate (crea lang_overrides)
+     git -C ../<Repo> archive HEAD Backend/public/lang | tar -x -C ../<Repo>/Backend/storage/app
+     docker compose run --rm -T backend php artisan lang:import-overrides --base=storage/app/Backend/public/lang          # muestra
+     docker compose run --rm -T backend php artisan lang:import-overrides --base=storage/app/Backend/public/lang --force  # importa y deja los archivos como en git
+     ```
+     Una edición sobre un texto que la rama borra (porque ahora lo trae el paquete) no tiene
+     archivo con el que compararse: se vuelve a cargar desde el panel.
+8. **Migraciones de los paquetes sin registrar.** Si la app tuvo sus propias migraciones para tablas
+   que hoy crea un paquete, `migrate` falla con "table already exists":
+   ```bash
+   docker compose run --rm -T backend php artisan migrate:status | grep -i pending
+   ```
+   Si aparecen pendientes migraciones de un paquete cuyas tablas ya existen, comparar las columnas
+   con las de la migración del paquete y, si coinciden, registrarlas (con el `batch` siguiente al
+   último):
+   ```sql
+   INSERT INTO migrations (migration, batch) VALUES ('2026_01_01_000000_create_chat_tables', <batch>);
+   ```
+   Después, `migrate` crea lo que falta (`lang_overrides`, por ejemplo).
+9. El despliegue de siempre: `composer install`, `migrate`, cachés, recompilar el frontend y
+   reiniciar. Después, `php artisan lang:conflicts --list` tiene que decir que no hay conflictos.
 
 ## Desarrollo
 
