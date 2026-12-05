@@ -18,8 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # MySQL es el motor de las apps: DDL fuera de transacción, claves foráneas estrictas.
-        db: [sqlite, mysql]
+        # MySQL y PostgreSQL son los motores de las apps: DDL fuera de transacción, claves
+        # foráneas estrictas, secuencias, comparaciones de tipos estrictas.
+        db: [sqlite, mysql, pgsql]
 
     services:
       mysql:
@@ -32,20 +33,32 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
+      pgsql:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: testing
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: php -v
       - run: docker-php-ext-install -j4 pdo_mysql
         if: matrix.db == 'mysql'
+      - run: apk add --no-cache postgresql-dev && docker-php-ext-install -j4 pdo_pgsql
+        if: matrix.db == 'pgsql'
       # lang:import-overrides compara con git.
       - run: git config --global --add safe.directory '*'
       - run: composer install --no-interaction --no-progress
       - run: vendor/bin/phpunit
         env:
-          DB_CONNECTION: ${{ matrix.db == 'mysql' && 'mysql' || 'testing' }}
-          DB_HOST: mysql
-          DB_PORT: 3306
+          DB_CONNECTION: ${{ matrix.db == 'sqlite' && 'testing' || matrix.db }}
+          DB_HOST: ${{ matrix.db }}
+          DB_PORT: ${{ matrix.db == 'pgsql' && '5432' || '3306' }}
           DB_DATABASE: testing
-          DB_USERNAME: root
-          DB_PASSWORD: root
+          DB_USERNAME: ${{ matrix.db == 'pgsql' && 'postgres' || 'root' }}
+          DB_PASSWORD: ${{ matrix.db == 'pgsql' && 'postgres' || 'root' }}
