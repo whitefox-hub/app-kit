@@ -23,6 +23,11 @@ abstract class TestCase extends Orchestra
         $app['config']->set('app.available_locales', ['es']);
     }
 
+    protected function defineDatabaseMigrations(): void
+    {
+        $this->app['migrator']->path(__DIR__ . '/Fixtures/app');
+    }
+
     protected function setUp(): void
     {
         AppKit::forget();

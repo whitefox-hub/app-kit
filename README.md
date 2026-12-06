@@ -8,8 +8,11 @@ los paquetes:
   panel encima, en la base de datos (`lang_overrides`), nunca en los archivos del repo.
 - **Conflictos**: un texto editado que después cambió debajo (en el paquete o en git) espera a que
   alguien decida (`php artisan lang:conflicts`).
-- **Menú y permisos**: `MenuRegistrar` crea pantallas, layouts, permisos por rol y plantillas de
-  notificación en el esquema común de las apps.
+- **Tablas comunes**: las del menú, los roles y permisos, las notificaciones y las preferencias de
+  vista, iguales en todas las apps.
+- **Permisos**: `UserPermissions` y el middleware `permitted`, la comprobación RBAC que usan las
+  rutas de la app y de los paquetes.
+- **Menú**: `MenuRegistrar` crea pantallas, layouts, permisos por rol y plantillas de notificación.
 - **Desinstalación**: `PackageUninstaller`, la base de `identity:uninstall`, `chat:uninstall`…
 - **Contrato**: la aplicación declara qué versión implementa; un paquete en una app que no la
   implementa no arranca.
@@ -26,6 +29,40 @@ El repositorio es público: no necesita token.
 ```bash
 php artisan migrate   # tabla lang_overrides
 ```
+
+## Tablas comunes
+
+`colors`, `icons`, `modules`, `components`, `views`, `roles`, `actions`, `role_modules`, `role_views`,
+`role_view_actions`, `notifications`, `notification_versions`, `notification_sent` y `config_views`.
+Las migraciones están en app-kit con los mismos nombres de archivo que tenían en las apps:
+
+- En una base donde ya corrieron, `migrate` no hace nada.
+- Si la app todavía tiene su propia copia de una, Laravel usa la de la app (mismo nombre, una sola).
+- `notification_sent` y `config_views` apuntan a `users`, que es de la app (`0004_00_00_000000`).
+
+Los modelos (`Role`, `View`…), las pantallas de administración, los seeders y los datos siguen en la
+app. Una columna nueva en una de estas tablas va en una migración de app-kit, no de la app.
+
+## Permisos
+
+```php
+UserPermissions::can($user, 'admin_users_users', 'edit');   // bool
+UserPermissions::for($user);                                 // ['admin_users_users' => ['visualize' => true, …]]
+UserPermissions::rolesWith('admin_users_users', 'edit');     // nombres de los roles activos
+```
+
+```php
+Route::get('users', …)->middleware('permitted:admin_users_users,visualize');
+Route::post('list', …)->middleware('permitted:null,visualize');   // la pantalla viene en params.component
+```
+
+Un permiso cuenta si están activos el rol, el módulo, la pantalla, el permiso de la pantalla y la
+acción, y no están borrados. El rol 1 (superadministrador) puede todo. Los permisos de cada usuario se
+guardan en caché 5 minutos; `PermissionCache::forgetRole()` (o `forgetRoleAfterCommit()`) los
+invalida para todo un rol, y es lo que tienen que llamar los modelos de la app al cambiar.
+
+El alias `permitted` lo registra app-kit solo si la app no tiene el suyo: mientras lo tenga, manda el
+de la app.
 
 ## Contrato (versión 1)
 
@@ -104,8 +141,11 @@ permisos, preferencias de vista, notificaciones con sus versiones y envíos, los
 las claves del paquete y sus tablas (con sus filas en `migrations`). Si `files()` encuentra archivos,
 exige `--delete-files` o `--keep-files`.
 
-Tests: `Odenis\AppKit\Testing\AppSchema` crea el esquema común de las apps (módulos, pantallas, roles,
-acciones, notificaciones…) con `createAppSchema()`, y `menu()` / `orders()` para comprobar el menú.
+Tests: `Odenis\AppKit\Testing\AppSchema::createAppSchema()` carga las tablas comunes con dos módulos,
+las pantallas pedidas, los roles `Super Admin` (id 1), `Admin` y `User`, las acciones y tres colores;
+`menu()` / `orders()` comprueban el menú. Las tablas son las reales: el paquete tiene que tener una
+tabla `users` antes (una migración `0004_00_00_000000_create_users_table` en sus fixtures) y llenar
+`created_by` donde la app lo exige.
 
 ## Adoptar app-kit (apps existentes)
 

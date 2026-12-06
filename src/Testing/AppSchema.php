@@ -2,7 +2,6 @@
 
 namespace Odenis\AppKit\Testing;
 
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -10,71 +9,44 @@ trait AppSchema
 {
     protected function createAppSchema(array $screens = ['home' => 'User', 'user_security' => 'User', 'user_contact' => 'User', 'admin_users_menu' => 'Users', 'admin_users_users' => 'Users']): void
     {
-        $audit = function (Blueprint $t) {
-            $t->string('created_by', 12)->nullable();
-            $t->timestamp('created_at')->nullable();
-            $t->timestamp('updated_at')->nullable();
-            $t->softDeletes();
-        };
-        Schema::create('modules', function (Blueprint $t) use ($audit) { $t->id(); $t->string('name'); $audit($t); });
-        Schema::create('components', function (Blueprint $t) use ($audit) { $t->id(); $t->string('key'); $t->string('name'); $t->string('location'); $audit($t); });
-        Schema::create('views', function (Blueprint $t) use ($audit) {
-            $t->id(); $t->foreignId('component_id')->constrained('components'); $t->foreignId('module_id'); $t->foreignId('parent_id')->nullable();
-            $t->string('name'); $t->string('description')->nullable(); $t->string('icon')->nullable();
-            $t->tinyInteger('in_sidebar')->default(0); $t->unsignedSmallInteger('order'); $t->boolean('with_subviews')->default(false);
-            $t->tinyInteger('status')->default(0); $audit($t);
-        });
-        Schema::create('roles', function (Blueprint $t) { $t->id(); $t->string('name'); });
-        Schema::create('actions', function (Blueprint $t) { $t->id(); $t->string('name'); });
-        Schema::create('role_modules', function (Blueprint $t) { $t->id(); $t->foreignId('role_id'); $t->foreignId('module_id'); });
-        Schema::create('role_views', function (Blueprint $t) {
-            $t->id(); $t->foreignId('role_module_id'); $t->foreignId('view_id')->constrained('views'); $t->tinyInteger('status')->default(0);
-            $t->string('created_by', 12)->nullable(); $t->timestamp('created_at')->nullable();
-        });
-        Schema::create('role_view_actions', function (Blueprint $t) { $t->id(); $t->foreignId('role_view_id')->constrained('role_views'); $t->foreignId('action_id'); $t->timestamp('created_at')->nullable(); });
-        Schema::create('config_views', function (Blueprint $t) { $t->id(); $t->foreignId('user_id'); $t->foreignId('view_id')->constrained('views'); $t->tinyInteger('per_page'); });
-        Schema::create('icons', function (Blueprint $t) { $t->id(); $t->string('name'); });
-        Schema::create('colors', function (Blueprint $t) { $t->id(); $t->string('name'); });
-        Schema::create('notifications', function (Blueprint $t) {
-            $t->id(); $t->string('code')->unique(); $t->boolean('system')->default(false); $t->string('type');
-            $t->string('subject'); $t->string('description')->nullable(); $t->text('content_html')->nullable();
-            $t->foreignId('color_id')->nullable(); $t->foreignId('icon_id')->nullable(); $t->tinyInteger('status')->default(0);
-            $t->string('created_by', 12)->nullable(); $t->timestamp('created_at')->nullable(); $t->timestamp('updated_at')->nullable();
-        });
-        Schema::create('notification_versions', function (Blueprint $t) {
-            $t->id(); $t->foreignId('notification_id')->constrained('notifications'); $t->string('type'); $t->string('subject'); $t->string('description')->nullable();
-            $t->text('content_html')->nullable(); $t->foreignId('color_id')->nullable(); $t->foreignId('icon_id')->nullable();
-            $t->string('created_by', 12)->nullable();
-        });
-        Schema::create('notification_sent', function (Blueprint $t) {
-            $t->id(); $t->foreignId('version_id')->constrained('notification_versions'); $t->foreignId('to_user'); $t->string('link')->nullable();
-        });
+        if (!Schema::hasTable('modules')) {
+            $migrator = $this->app['migrator'];
+            if (!$migrator->repositoryExists()) {
+                $migrator->getRepository()->createRepository();
+            }
+            $migrator->run([dirname(__DIR__, 2) . '/database/migrations']);
+        }
 
-        $user = DB::table('modules')->insertGetId(['name' => 'User']);
-        $users = DB::table('modules')->insertGetId(['name' => 'Users']);
-        $modules = ['User' => $user, 'Users' => $users];
+        $seed = ['status' => 1, 'created_by' => 'seed'];
+
+        $modules = [];
+        foreach (['User', 'Users'] as $order => $name) {
+            $modules[$name] = DB::table('modules')->insertGetId(['name' => $name, 'location' => 'x', 'position' => 'top', 'order' => $order + 1] + $seed);
+        }
         foreach ($screens as $key => $moduleName) {
             $module = $modules[$moduleName];
-            $component = DB::table('components')->insertGetId(['key' => $key, 'name' => $key, 'location' => 'x']);
+            $component = DB::table('components')->insertGetId(['key' => $key, 'name' => $key, 'location' => 'x', 'created_by' => 'seed']);
             $order = DB::table('views')->where('module_id', $module)->count() + 1;
-            DB::table('views')->insert(['component_id' => $component, 'module_id' => $module, 'name' => $key, 'order' => $order, 'status' => 1]);
+            DB::table('views')->insert(['component_id' => $component, 'module_id' => $module, 'name' => $key, 'order' => $order] + $seed);
         }
-        foreach (['Super Admin', 'Admin', 'User'] as $role) {
-            $roleId = DB::table('roles')->insertGetId(['name' => $role]);
-            DB::table('role_modules')->insert(['role_id' => $roleId, 'module_id' => $user]);
+        foreach (['Super Admin', 'Admin', 'User'] as $index => $role) {
+            DB::table('roles')->insert(['id' => $index + 1, 'name' => $role] + $seed);
+            DB::table('role_modules')->insert(['role_id' => $index + 1, 'module_id' => $modules['User']] + $seed);
             if ($role !== 'User') {
-                DB::table('role_modules')->insert(['role_id' => $roleId, 'module_id' => $users]);
+                DB::table('role_modules')->insert(['role_id' => $index + 1, 'module_id' => $modules['Users']] + $seed);
             }
         }
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("SELECT setval(pg_get_serial_sequence('roles', 'id'), (SELECT MAX(id) FROM roles))");
+        }
         foreach (['create', 'visualize', 'edit', 'destroy', 'config_json'] as $action) {
-            DB::table('actions')->insert(['name' => $action]);
+            DB::table('actions')->insert(['name' => $action] + $seed);
         }
         foreach (['Green', 'Red', 'Blue'] as $color) {
-            DB::table('colors')->insert(['name' => $color]);
+            DB::table('colors')->insert(['name' => $color] + $seed);
         }
     }
 
-    /** Pantallas de un módulo en orden. */
     protected function menu(string $module): array
     {
         return DB::table('views')->join('components', 'components.id', '=', 'views.component_id')

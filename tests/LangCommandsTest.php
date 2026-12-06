@@ -22,7 +22,7 @@ class LangCommandsTest extends TestCase
     {
         parent::setUp();
         $this->createAppSchema();
-        DB::table('components')->insert(['key' => 'user_chat', 'name' => 'user_chat', 'location' => 'modules/user']);
+        DB::table('components')->insert(['key' => 'user_chat', 'name' => 'user_chat', 'location' => 'modules/user', 'created_by' => 'seed']);
 
         $this->root = sys_get_temp_dir() . '/appkit-repo-' . uniqid();
         $this->packageDir = sys_get_temp_dir() . '/appkit-pkg-' . uniqid();

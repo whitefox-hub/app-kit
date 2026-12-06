@@ -25,6 +25,7 @@ class PackageUninstallerTest extends TestCase
         parent::setUp();
         Storage::fake('local');
         $this->createAppSchema();
+        DB::table('users')->insert(['id' => 1, 'name' => 'Ana']);
         $this->app[Kernel::class]->registerCommand(new FakeUninstall());
         FakeUninstall::$warnings = [];
 
